@@ -46,6 +46,30 @@ def test_worktree_collision_warning(tmp_home) -> None:
     assert "task-a" in res["warnings"][0]
 
 
+def test_ack_rejects_nonpositive_ids(tmp_home) -> None:
+    data_dir = tmp_home["data_dir"]
+    for bad in ([-1], [0], [True], [1, -2]):
+        with pytest.raises(ValueError):
+            ledger.ack_messages(bad, data_dir=data_dir)
+
+
+def test_ack_unknown_id_acknowledges_nothing(tmp_home) -> None:
+    data_dir = tmp_home["data_dir"]
+    ledger.upsert_task(slug="t-ack", status="in_progress", ball_with="claude", data_dir=data_dir)
+    sent = ledger.send_message(
+        recipient="claude",
+        sender="antigravity",
+        subject="Ack me",
+        body="body",
+        kind="note",
+        task_slug="t-ack",
+        data_dir=data_dir,
+    )
+    res = ledger.ack_messages([999999, sent["message_id"], sent["message_id"]], data_dir=data_dir)
+    assert res["acknowledged_ids"] == [sent["message_id"]]
+    assert ledger.ack_messages([999999], data_dir=data_dir)["acknowledged_ids"] == []
+
+
 def test_queued_delivery_and_ack(tmp_home) -> None:
     data_dir = tmp_home["data_dir"]
     ledger.upsert_task(slug="t1", title="Task 1", status="in_progress", ball_with="antigravity", data_dir=data_dir)
