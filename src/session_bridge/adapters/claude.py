@@ -185,6 +185,8 @@ def list_claude_sessions(
     limit: int = 25,
     home: Optional[Path] = None,
 ) -> Dict[str, Any]:
+    if limit < 1:
+        raise ValueError("limit must be >= 1")
     roots = paths.claude_roots(home)
     projects_dir = roots["projects_dir"]
     live_sessions = _load_live_claude_sessions(roots)
