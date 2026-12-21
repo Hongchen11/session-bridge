@@ -109,6 +109,8 @@ Routing policies:
 - **`burn_expiring`**: prefers eligible peers with remaining quota whose reset window is coming up soonest so unused subscription capacity doesn't go to waste.
 - **`priority`**: picks in `SESSION_BRIDGE_AGENT_PRIORITY` order (default `claude,codex,antigravity,gemini`), spilling over when a peer is `low` or `rate_limited`.
 
+See [docs/quota-routing.md](docs/quota-routing.md) for the full guide: per-CLI telemetry sources, routing policies, environment variables, and failover.
+
 ## MCP Tools (24 total)
 
 | Category | Tools |
