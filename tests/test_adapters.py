@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from conftest import (
     seed_antigravity_session,
     seed_claude_session,
@@ -30,6 +32,12 @@ def test_claude_adapter(tmp_home) -> None:
 
     hits = claude.search_claude_sessions("CSV parser", scope="history", home=home)["hits"]
     assert len(hits) == 1
+
+
+def test_list_claude_sessions_rejects_non_positive_limit() -> None:
+    for limit in (0, -1, -5):
+        with pytest.raises(ValueError, match="limit must be >= 1"):
+            claude.list_claude_sessions(limit=limit)
 
 
 def test_antigravity_adapter(tmp_home) -> None:
