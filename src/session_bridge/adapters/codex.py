@@ -114,6 +114,8 @@ def list_codex_sessions(
     limit: int = 25,
     home: Optional[Path] = None,
 ) -> Dict[str, Any]:
+    if limit < 1:
+        raise ValueError("limit must be >= 1")
     roots = paths.codex_roots(home)
     sessions_dir = roots["sessions_dir"]
     if not sessions_dir.is_dir():
