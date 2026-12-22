@@ -35,6 +35,11 @@ classifiers = [
     "Topic :: Software Development :: Build Tools",
 ]
 
+[project.urls]
+Homepage = "https://github.com/jordanrburger/session-bridge"
+Repository = "https://github.com/jordanrburger/session-bridge"
+Issues = "https://github.com/jordanrburger/session-bridge/issues"
+
 [project.scripts]
 session-bridge = "session_bridge.cli:main"
 session-bridge-mcp = "session_bridge.mcp_server:main"
