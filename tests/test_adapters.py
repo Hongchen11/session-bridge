@@ -137,3 +137,13 @@ def test_format_turns_non_positive_per_turn_cap() -> None:
     result = format_turns(turns, max_chars=100, per_turn_cap=-5)
     assert "hello world" not in result
     assert "truncated" not in result
+
+
+def test_list_codex_sessions_rejects_non_positive_limit() -> None:
+    for limit in (0, -1, -5):
+        try:
+            codex.list_codex_sessions(limit=limit)
+        except ValueError as exc:
+            assert str(exc) == "limit must be >= 1"
+        else:
+            raise AssertionError(f"limit={limit} should have raised ValueError")
