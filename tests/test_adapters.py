@@ -33,6 +33,12 @@ def test_claude_adapter(tmp_home) -> None:
     assert len(hits) == 1
 
 
+def test_list_claude_sessions_rejects_non_positive_limit() -> None:
+    for limit in (0, -1, -5):
+        with pytest.raises(ValueError, match="limit must be >= 1"):
+            claude.list_claude_sessions(limit=limit)
+
+
 def test_antigravity_adapter(tmp_home) -> None:
     home = tmp_home["home"]
     seed_antigravity_session(home)
