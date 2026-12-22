@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from conftest import (
     seed_antigravity_session,
     seed_claude_session,
@@ -101,6 +100,15 @@ def test_gemini_adapter_json_and_jsonl(tmp_home) -> None:
 
     hits = gemini.search_gemini_sessions("cache TTL", home=home)["hits"]
     assert len(hits) == 1
+
+
+def test_list_gemini_sessions_rejects_non_positive_limit(tmp_home) -> None:
+    home = tmp_home["home"]
+    seed_gemini_sessions(home)
+
+    for limit in (0, -1, -2):
+        with pytest.raises(ValueError, match="limit must be >= 1"):
+            gemini.list_gemini_sessions(limit=limit, home=home)
 
 
 def test_truncate_non_positive_limit() -> None:

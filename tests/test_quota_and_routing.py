@@ -259,6 +259,38 @@ def test_agent_quotas_persistence_validation_and_clear(tmp_home) -> None:
     assert ledger.get_stored_agent_quotas(data_dir=data_dir) == {}
 
 
+@pytest.mark.parametrize("priority", [["bogus"], ["codex", "bogus"]])
+def test_explicit_priority_rejects_unknown_agents(priority) -> None:
+    with pytest.raises(ValueError, match="bogus") as exc:
+        quota.select_best_agent(priority_order=priority, budgets_snapshot={"agents": {}})
+    assert all(agent in str(exc.value) for agent in quota.SUPPORTED_AGENTS)
+
+
+def test_route_rejects_unknown_priority_before_reading_budgets(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(quota, "get_agent_budgets", lambda **kw: pytest.fail("unexpected budget probe"))
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["route", "--priority", "codex,bogus", "--no-live-cli"])
+    assert exc.value.code == 2
+    output = capsys.readouterr()
+    assert "bogus" in output.err and "priority" in output.err
+    assert not output.out
+
+
+def test_priority_keeps_env_tolerant_and_normalizes_explicit_names(monkeypatch) -> None:
+    monkeypatch.setenv("SESSION_BRIDGE_AGENT_PRIORITY", "retired, Gemini ,codex")
+    agents = {
+        name: {"agent": name, "installed": True, "status": "available", "min_left_pct": 80}
+        for name in ("claude", "codex", "gemini")
+    }
+    snapshot = {"agents": agents}
+    env = quota.select_best_agent(policy="priority", budgets_snapshot=snapshot)
+    assert env["ranked"] == ["gemini", "codex", "claude"]
+    explicit = quota.select_best_agent(
+        policy="priority", priority_order=[" Codex ", "codex"], budgets_snapshot=snapshot
+    )
+    assert explicit["ranked"] == ["codex", "claude", "gemini"]
+
+
 def test_select_best_agent_policies_and_all_limited() -> None:
     now_ep = 1_800_000_000.0
     agents_map: Dict[str, Dict[str, Any]] = {
@@ -466,6 +498,26 @@ def test_wake_auto_midflight_rate_limit_failover(tmp_home, monkeypatch) -> None:
     assert float(stored["codex"]["blocked_until"]) > time.time()
     tasks = ledger.list_tasks(slug="routed-task", data_dir=data_dir)["tasks"]
     assert tasks[0]["ball_with"] == "claude"
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+@pytest.mark.parametrize("fail_if_none", [False, True])
+@pytest.mark.parametrize("eligible", [False, True])
+def test_route_exit_status(tmp_home, capsys, monkeypatch, as_json, fail_if_none, eligible) -> None:
+    monkeypatch.setattr(quota, "resolve_agent_binary", lambda agent, override=None: f"{agent}-bin")
+    excluded = [agent for agent in quota.SUPPORTED_AGENTS if not eligible or agent != "codex"]
+    args = ["route", "--home", str(tmp_home["home"]), "--no-live-cli", "--exclude", *excluded]
+    if as_json:
+        args.append("--json")
+    if fail_if_none:
+        args.append("--fail-if-none")
+
+    assert cli.main(args) == (1 if fail_if_none and not eligible else 0)
+    out = capsys.readouterr().out
+    if as_json:
+        assert json.loads(out)["selected"] == ("codex" if eligible else None)
+    else:
+        assert ("selected=codex" if eligible else "selected=(none)") in out
 
 
 def test_cli_budget_report_limit_route_and_mcp_tools(tmp_home, capsys, monkeypatch) -> None:

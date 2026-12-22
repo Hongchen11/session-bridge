@@ -44,6 +44,8 @@ session-bridge install
 session-bridge doctor
 ```
 
+For a safe walkthrough of task handoff and quota routing with disposable storage, see [the dry-run demos](docs/examples/README.md).
+
 Useful flags:
 
 ```bash
@@ -109,6 +111,8 @@ Routing policies:
 - **`burn_expiring`**: prefers eligible peers with remaining quota whose reset window is coming up soonest so unused subscription capacity doesn't go to waste.
 - **`priority`**: picks in `SESSION_BRIDGE_AGENT_PRIORITY` order (default `claude,codex,antigravity,gemini`), spilling over when a peer is `low` or `rate_limited`.
 
+See [docs/quota-routing.md](docs/quota-routing.md) for the full guide: per-CLI telemetry sources, routing policies, environment variables, and failover.
+
 ## MCP Tools (24 total)
 
 | Category | Tools |
@@ -149,6 +153,10 @@ session-bridge inbox --target claude --workspace /path/to/repo
 session-bridge ack 1 2 --by claude:def67890
 session-bridge watchers
 ```
+
+By default, `session-bridge route` exits with status 0 even when no agent is eligible.
+Use `session-bridge route --fail-if-none` to exit with status 1 in that case.
+The command still prints the routing decision, including when you use `--json`.
 
 ## Experimental A2A Support
 

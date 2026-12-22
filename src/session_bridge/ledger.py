@@ -278,9 +278,11 @@ def upsert_task(
     if ball_with is not None and ball_with not in allowed_ball:
         raise ValueError(f"ball_with must be one of {allowed_ball}, got {ball_with!r}")
 
-    now = _now_iso()
     conn, base, db_path, ledger_md_path = _connect(data_dir)
     try:
+        # Reserve the writer before reading fields omitted from this partial update.
+        conn.execute("BEGIN IMMEDIATE")
+        now = _now_iso()
         existing_row = conn.execute("SELECT * FROM tasks WHERE slug = ?", (clean_slug,)).fetchone()
         existing = dict(existing_row) if existing_row else {}
         merged = {
@@ -353,6 +355,10 @@ def list_tasks(
     include_done: bool = False,
     data_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
+    clean_status = status.strip()
+    if clean_status and clean_status not in VALID_TASK_STATUSES:
+        raise ValueError(f"status must be one of {VALID_TASK_STATUSES}, got {clean_status!r}")
+
     _, db_path, ledger_md_path = _resolve_storage(data_dir)
     if not db_path.is_file():
         return {"tasks": [], "unread_messages_total": 0, "ledger_markdown": str(ledger_md_path)}
@@ -363,9 +369,9 @@ def list_tasks(
         if slug:
             clauses.append("slug = ?")
             params.append(slug.strip())
-        if status:
+        if clean_status:
             clauses.append("status = ?")
-            params.append(status.strip())
+            params.append(clean_status)
         elif not include_done and not slug:
             clauses.append("status != 'done'")
         if ball_with:
@@ -1267,7 +1273,12 @@ def ack_messages(
     acked_by: str = "",
     data_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    clean_ids = [int(i) for i in ids]
+    clean_ids: List[int] = []
+    for i in ids:
+        if isinstance(i, bool) or int(i) < 1:
+            raise ValueError(f"message ids must be positive integers, got {i!r}")
+        if int(i) not in clean_ids:
+            clean_ids.append(int(i))
     _, db_path, _ = _resolve_storage(data_dir)
     if not clean_ids or not db_path.is_file():
         return {"acknowledged_ids": []}
@@ -1275,14 +1286,23 @@ def ack_messages(
     conn, base, db_path, ledger_md_path = _connect(data_dir)
     try:
         placeholders = ",".join("?" for _ in clean_ids)
-        conn.execute(
-            f"UPDATE messages SET acked_at = ?, notified_at = COALESCE(notified_at, ?), acked_by = ? "
-            f"WHERE id IN ({placeholders})",
-            [now, now, acked_by, *clean_ids],
-        )
-        _commit_and_secure(conn, base, db_path)
-        _render_ledger_md(conn, db_path, ledger_md_path)
-        return {"acknowledged_ids": clean_ids, "acked_at": now}
+        matched = {
+            int(row[0])
+            for row in conn.execute(
+                f"SELECT id FROM messages WHERE id IN ({placeholders})", clean_ids
+            )
+        }
+        acknowledged = [i for i in clean_ids if i in matched]
+        if acknowledged:
+            placeholders = ",".join("?" for _ in acknowledged)
+            conn.execute(
+                f"UPDATE messages SET acked_at = ?, notified_at = COALESCE(notified_at, ?), acked_by = ? "
+                f"WHERE id IN ({placeholders})",
+                [now, now, acked_by, *acknowledged],
+            )
+            _commit_and_secure(conn, base, db_path)
+            _render_ledger_md(conn, db_path, ledger_md_path)
+        return {"acknowledged_ids": acknowledged, "acked_at": now}
     finally:
         conn.close()
 

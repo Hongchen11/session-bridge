@@ -5,8 +5,35 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from session_bridge import paths
 from session_bridge.adapters import antigravity, claude, codex, gemini
+
+
+def _symlink_or_skip(link: Path, target: Path) -> None:
+    """Create ``link`` -> ``target``, skipping the test where the platform denies it.
+
+    Unprivileged Windows (no Developer Mode / admin) raises ``OSError``
+    (WinError 1314) from ``Path.symlink_to``; that is an environment
+    limitation, not a confinement failure, so skip rather than fail.
+    """
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlink creation not permitted on this platform: {exc}")
+
+
+def test_symlink_or_skip_skips_when_creation_is_denied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def denied(self: Path, target: Path, target_is_directory: bool = False) -> None:
+        raise OSError("symlink creation denied")
+
+    monkeypatch.setattr(Path, "symlink_to", denied)
+
+    with pytest.raises(pytest.skip.Exception, match="symlink creation not permitted"):
+        _symlink_or_skip(tmp_path / "link", tmp_path / "target")
 
 
 def test_resolve_confined_path_rejects_escape_and_traversal(tmp_path: Path) -> None:
@@ -19,7 +46,7 @@ def test_resolve_confined_path_rejects_escape_and_traversal(tmp_path: Path) -> N
     inside.write_text("SAFE", encoding="utf-8")
 
     symlink_escape = root / "evil.txt"
-    symlink_escape.symlink_to(outside)
+    _symlink_or_skip(symlink_escape, outside)
 
     traversal = root / ".." / "secret.txt"
 
@@ -39,7 +66,7 @@ def test_claude_symlink_transcript_rejected(tmp_home) -> None:
     proj_dir = home / ".claude" / "projects" / "-tmp-proj"
     proj_dir.mkdir(parents=True, exist_ok=True)
     evil = proj_dir / "deadbeef-1111-2222-3333-444444444444.jsonl"
-    evil.symlink_to(outside)
+    _symlink_or_skip(evil, outside)
 
     listed = claude.list_claude_sessions(active_only=False, home=home)
     assert listed["total_matched"] == 0
@@ -58,7 +85,7 @@ def test_antigravity_symlink_artifact_rejected(tmp_home) -> None:
         json.dumps({"type": "USER_INPUT", "content": "Hello"}) + "\n",
         encoding="utf-8",
     )
-    (brain / "leak.md").symlink_to(outside)
+    _symlink_or_skip(brain / "leak.md", outside)
 
     listed = antigravity.list_antigravity_sessions(home=home)
     assert listed["total_matched"] == 1
@@ -76,7 +103,7 @@ def test_codex_and_gemini_symlink_transcripts_rejected(tmp_home) -> None:
     )
     codex_dir = home / ".codex" / "sessions" / "2026"
     codex_dir.mkdir(parents=True, exist_ok=True)
-    (codex_dir / "rollout-secret.jsonl").symlink_to(outside_codex)
+    _symlink_or_skip(codex_dir / "rollout-secret.jsonl", outside_codex)
 
     assert codex.list_codex_sessions(home=home)["total_matched"] == 0
     assert codex.search_codex_sessions("CODEX_SECRET", home=home)["hits"] == []
@@ -88,7 +115,7 @@ def test_codex_and_gemini_symlink_transcripts_rejected(tmp_home) -> None:
     )
     chats = home / ".gemini" / "tmp" / "proj" / "chats"
     chats.mkdir(parents=True, exist_ok=True)
-    (chats / "session-secret.json").symlink_to(outside_gem)
+    _symlink_or_skip(chats / "session-secret.json", outside_gem)
 
     assert gemini.list_gemini_sessions(home=home)["total_matched"] == 0
     assert gemini.search_gemini_sessions("GEM_SECRET", home=home)["hits"] == []

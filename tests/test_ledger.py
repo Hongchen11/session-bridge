@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import stat
 import threading
 import time
@@ -44,6 +45,43 @@ def test_worktree_collision_warning(tmp_home) -> None:
     res = ledger.upsert_task(slug="task-b", status="in_progress", worktree="/tmp/shared-wt", owner_session="s2", data_dir=data_dir)
     assert "warnings" in res
     assert "task-a" in res["warnings"][0]
+
+
+def test_list_tasks_rejects_invalid_status_with_or_without_storage(tmp_home) -> None:
+    data_dir = tmp_home["data_dir"]
+
+    with pytest.raises(ValueError, match="status must be one of"):
+        ledger.list_tasks(status="bogus", data_dir=data_dir)
+
+    ledger.upsert_task(slug="valid-task", status="in_progress", data_dir=data_dir)
+    with pytest.raises(ValueError, match="got 'bogus'"):
+        ledger.list_tasks(status="  bogus  ", data_dir=data_dir)
+
+    assert [task["slug"] for task in ledger.list_tasks(status=" in_progress ", data_dir=data_dir)["tasks"]] == [
+        "valid-task"
+    ]
+def test_ack_rejects_nonpositive_ids(tmp_home) -> None:
+    data_dir = tmp_home["data_dir"]
+    for bad in ([-1], [0], [True], [1, -2]):
+        with pytest.raises(ValueError):
+            ledger.ack_messages(bad, data_dir=data_dir)
+
+
+def test_ack_unknown_id_acknowledges_nothing(tmp_home) -> None:
+    data_dir = tmp_home["data_dir"]
+    ledger.upsert_task(slug="t-ack", status="in_progress", ball_with="claude", data_dir=data_dir)
+    sent = ledger.send_message(
+        recipient="claude",
+        sender="antigravity",
+        subject="Ack me",
+        body="body",
+        kind="note",
+        task_slug="t-ack",
+        data_dir=data_dir,
+    )
+    res = ledger.ack_messages([999999, sent["message_id"], sent["message_id"]], data_dir=data_dir)
+    assert res["acknowledged_ids"] == [sent["message_id"]]
+    assert ledger.ack_messages([999999], data_dir=data_dir)["acknowledged_ids"] == []
 
 
 def test_queued_delivery_and_ack(tmp_home) -> None:
@@ -377,3 +415,45 @@ def test_bridge_status_groups_tasks_and_unread_scopes(tmp_home) -> None:
     assert [m["subject"] for m in st["unread_messages"]["direct"]] == ["Direct"]
     assert [m["subject"] for m in st["unread_messages"]["workspace_scoped"]] == ["Repo scoped"]
     assert [m["subject"] for m in st["unread_messages"]["unscoped_broadcasts"]] == ["Broadcast"]
+
+
+def test_task_update_preserves_concurrent_summary(tmp_home, monkeypatch):
+    data_dir = tmp_home["data_dir"]
+    ledger.upsert_task("handoff", summary="original", data_dir=data_dir)
+    connect = ledger._connect
+    other, *_ = connect(data_dir)
+    other.execute("PRAGMA busy_timeout=0")
+    attempts = []
+
+    def update_summary():
+        other.execute("UPDATE tasks SET summary = 'reviewed' WHERE slug = 'handoff'")
+        other.commit()
+
+    def before_write(sql):
+        # Schedule another writer after the read, just before the upsert executes.
+        if sql.strip().startswith("INSERT INTO tasks"):
+            try:
+                update_summary()
+                attempts.append("committed")
+            except sqlite3.OperationalError as exc:
+                other.rollback()
+                attempts.append(str(exc))
+
+    def traced_connect(path):
+        result = connect(path)
+        result[0].set_trace_callback(before_write)
+        return result
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(ledger, "_connect", traced_connect)
+            ledger.upsert_task("handoff", next_step="publish", data_dir=data_dir)
+        assert attempts in (["committed"], ["database is locked"])
+        if attempts == ["database is locked"]:
+            update_summary()
+    finally:
+        other.close()
+
+    task = ledger.list_tasks(slug="handoff", data_dir=data_dir)["tasks"][0]
+    assert task["next_step"] == "publish"
+    assert task["summary"] == "reviewed"

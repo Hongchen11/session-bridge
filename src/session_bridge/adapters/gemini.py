@@ -201,6 +201,8 @@ def list_gemini_sessions(
     limit: int = 25,
     home: Optional[Path] = None,
 ) -> Dict[str, Any]:
+    if limit < 1:
+        raise ValueError("limit must be >= 1")
     roots = paths.gemini_roots(home)
     tmp_dir = roots["tmp_dir"]
     if not tmp_dir.is_dir():
