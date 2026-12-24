@@ -103,9 +103,15 @@ def list_antigravity_sessions(
 
     for surface, app_dir in app_dirs:
         brain_root = app_dir / "brain"
-        if not brain_root.is_dir():
+        try:
+            if not brain_root.is_dir():
+                continue
+            entries = list(brain_root.iterdir())
+        except OSError:
+            # Unreadable brain directory (sandbox/permissions): skip this
+            # surface instead of crashing the whole listing.
             continue
-        for cdir in brain_root.iterdir():
+        for cdir in entries:
             if cdir.name.startswith("."):
                 continue
             confined_cdir = paths.resolve_confined_path(cdir, [brain_root], must_be_dir=True)

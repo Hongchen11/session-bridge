@@ -55,6 +55,23 @@ def test_antigravity_adapter(tmp_home) -> None:
     assert len(hits) == 1
 
 
+def test_list_antigravity_sessions_skips_unreadable_brain_dir(tmp_home, monkeypatch) -> None:
+    home = tmp_home["home"]
+    seed_antigravity_session(home)
+
+    real_iterdir = antigravity.Path.iterdir
+
+    def unreadable_iterdir(self):
+        if self.name == "brain":
+            raise PermissionError("brain directory is unreadable")
+        return real_iterdir(self)
+
+    monkeypatch.setattr(antigravity.Path, "iterdir", unreadable_iterdir)
+
+    listed = antigravity.list_antigravity_sessions(home=home)
+    assert listed == {"total_matched": 0, "sessions": []}
+
+
 def test_codex_adapter(tmp_home) -> None:
     home = tmp_home["home"]
     seed_codex_session(home)
